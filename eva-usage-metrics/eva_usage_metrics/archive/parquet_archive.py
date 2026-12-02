@@ -1,9 +1,11 @@
 """
-Archive of the raw usage records: one Parquet file per dataset and per UTC day.
+Archive of the raw usage records: one Parquet file per dataset and per day.
+Datasets are web_service, http_transfer, etc (see parquet_datasets.py).
+The directories are named using the Hive Partitioning https://duckdb.org/docs/2.0/data/partitioning/hive_partitioning
+like this:
 
     <archive_root>/<dataset>/day=YYYY-MM-DD/data.parquet
 
-A day file is either complete or absent: it is written to a temporary file which is then renamed.
 """
 import glob
 import os

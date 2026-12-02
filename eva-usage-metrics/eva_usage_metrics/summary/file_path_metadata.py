@@ -17,11 +17,13 @@ def _extract(column, pattern):
     return f"nullif(regexp_extract({column}, '{pattern}', 1), '')"
 
 
-def release_species_sql(column):
+def release_species_or_assembly_sql(column):
     """'<release>/<species or assembly>' for the files of the RS releases, NULL for other files."""
     release = _extract(column, RELEASE_PATTERN)
-    species = f"coalesce({_extract(column, SPECIES_PATTERN)}, {_extract(column, ASSEMBLY_PATTERN)}, 'unknown')"
-    return f"CASE WHEN {release} IS NOT NULL THEN {release} || '/' || {species} END"
+    species = _extract(column, SPECIES_PATTERN)
+    assembly = _extract(column, ASSEMBLY_PATTERN)
+    species_or_assembly = f"coalesce({species}, {assembly}, 'unknown')"
+    return f"CASE WHEN {release} IS NOT NULL THEN {release} || '/' || {species_or_assembly} END"
 
 
 def study_sql(column):

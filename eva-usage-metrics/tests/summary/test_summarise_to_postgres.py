@@ -2,8 +2,8 @@ from datetime import date
 
 from eva_usage_metrics.archive.parquet_datasets import DATASETS, FTP_TRANSFER, HTTP_TRANSFER, WEB_SERVICE
 from eva_usage_metrics.archive.parquet_archive import connect_duckdb, day_path, register_views, write_day
-from eva_usage_metrics.summary.summarise_to_postgres import (daily_usage_sql, distinct_clients_sql, month_chunks, period_bounds,
-                                                 summarise)
+from eva_usage_metrics.summary.summarise_to_postgres import (daily_usage_sql, distinct_clients_sql, month_chunks,
+                                                             period_bounds, summarise)
 from tests.records import record
 
 RELEASE_FILE = '/pub/databases/eva/rs_releases/release_5/by_species/homo_sapiens/GRCh38/x.vcf.gz'
@@ -44,7 +44,8 @@ def test_daily_usage(tmp_path):
         f'SELECT * FROM ({daily_usage_sql(datasets, date(2026, 11, 1), date(2026, 11, 2))}) ORDER BY ALL'
     ).fetchall()
     by_key = {(row[0].day, row[1], row[4]): row for row in rows}
-    # day, source, direction, item, status_class, country, release_species, study, n_events, n_clients, bytes, dur
+    # day, source, direction, item, status_class, country, release_species_or_assembly, study,
+    # n_events, n_clients, bytes, duration
     assert by_key[(1, 'ftp_transfer', 'success')][3] == RELEASE_FILE
     assert by_key[(1, 'ftp_transfer', 'success')][6] == 'release_5/homo_sapiens'
     assert by_key[(1, 'ftp_transfer', 'success')][8:11] == (2, 2, 200)
@@ -68,10 +69,10 @@ def test_distinct_clients(tmp_path):
     assert months[('http_transfer', 'download', 'all', None)] == 1
     assert months[('all_transfers', 'download', 'all', None)] == 2
     assert months[('web_service', None, 'all', None)] == 1
-    assert months[('ftp_transfer', 'download', 'release_species', 'release_5/homo_sapiens')] == 2
+    assert months[('ftp_transfer', 'download', 'release_species_or_assembly', 'release_5/homo_sapiens')] == 2
     assert months[('http_transfer', 'download', 'study', 'PRJEB97324')] == 1
     assert months[('web_service', None, 'country', 'US')] == 1
-    assert ('web_service', None, 'release_species', None) not in months
+    assert ('web_service', None, 'release_species_or_assembly', None) not in months
 
     days = connection.execute(distinct_clients_sql('day', datasets, start, end)).fetchall()
     ftp_days = sorted((row[1].day, row[6]) for row in days if row[2] == 'ftp_transfer')

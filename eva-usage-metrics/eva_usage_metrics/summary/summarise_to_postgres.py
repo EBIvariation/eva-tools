@@ -3,8 +3,9 @@
 Summarise the archived usage records into Postgres tables.
 
 usage_daily: one row per day, source, direction, item (web service endpoint or file path), status class and country.
-usage_distinct_clients: distinct clients per day, month and year, overall and per country, RS release species and
-study. Distinct clients cannot be added up across days or groups, which is why they are computed for each period.
+usage_distinct_clients: distinct clients per day, month and year, overall and per country, RS release species or
+assembly and study. Distinct clients cannot be added up across days or groups, which is why they are computed for each
+period.
 
 Caveats:
  - Client identifiers are client IPs for the web services, client hashes for the neometer file transfers and the
@@ -25,23 +26,24 @@ from psycopg2.extras import execute_values
 from eva_usage_metrics.archive.usage_metrics_config import get_archive_dir, get_maven_settings, load_config
 from eva_usage_metrics.archive.parquet_datasets import DATASETS
 from eva_usage_metrics.archive.parquet_archive import connect_duckdb, register_views, utc_today
-from eva_usage_metrics.summary.file_path_metadata import release_species_sql, study_sql
+from eva_usage_metrics.summary.file_path_metadata import release_species_or_assembly_sql, study_sql
 
 logger = logging_config.get_logger(__name__)
 
 DEFAULT_SCHEMA = 'eva_web_srvc_stats'
-DAILY_COLUMNS = ['day', 'source', 'direction', 'item', 'status_class', 'country_code', 'release_species', 'study',
-                 'n_events', 'n_distinct_clients', 'bytes', 'total_duration_secs']
+DAILY_COLUMNS = ['day', 'source', 'direction', 'item', 'status_class', 'country_code', 'release_species_or_assembly',
+                 'study', 'n_events', 'n_distinct_clients', 'bytes', 'total_duration_secs']
 DISTINCT_COLUMNS = ['period_type', 'period_start', 'source', 'direction', 'dimension', 'dimension_value',
                     'n_distinct_clients']
 PERIOD_TYPES = ('day', 'month', 'year')
 # Groups of the distinct clients for each period type
 DIMENSIONS = {
     'day': ('all',),
-    'month': ('all', 'country', 'release_species', 'study'),
-    'year': ('all', 'country', 'release_species', 'study'),
+    'month': ('all', 'country', 'release_species_or_assembly', 'study'),
+    'year': ('all', 'country', 'release_species_or_assembly', 'study'),
 }
-DIMENSION_COLUMNS = {'all': 'NULL', 'country': 'country_code', 'release_species': 'release_species', 'study': 'study'}
+DIMENSION_COLUMNS = {'all': 'NULL', 'country': 'country_code',
+                     'release_species_or_assembly': 'release_species_or_assembly', 'study': 'study'}
 ALL_TRANSFERS = 'all_transfers'
 
 # HTTP status codes are grouped by class, FTP and Globus outcomes are kept as they are
@@ -53,7 +55,8 @@ def create_tables(pg_connection, schema=DEFAULT_SCHEMA):
         cursor.execute(
             f'CREATE TABLE IF NOT EXISTS {schema}.usage_daily ('
             'day DATE NOT NULL, source TEXT NOT NULL, direction TEXT, item TEXT, status_class TEXT, country_code TEXT,'
-            ' release_species TEXT, study TEXT, n_events BIGINT NOT NULL, n_distinct_clients BIGINT NOT NULL,'
+            ' release_species_or_assembly TEXT, study TEXT, n_events BIGINT NOT NULL,'
+            ' n_distinct_clients BIGINT NOT NULL,'
             ' bytes BIGINT, total_duration_secs DOUBLE PRECISION)'
         )
         cursor.execute(f'CREATE INDEX IF NOT EXISTS usage_daily_day_idx ON {schema}.usage_daily (day)')
@@ -69,7 +72,7 @@ def create_tables(pg_connection, schema=DEFAULT_SCHEMA):
 
 def _derived_columns(dataset):
     if dataset.is_transfer:
-        return release_species_sql('path'), study_sql('path')
+        return release_species_or_assembly_sql('path'), study_sql('path')
     return 'NULL', 'NULL'
 
 
@@ -80,11 +83,11 @@ def _day_filter(start, end):
 def daily_usage_sql(datasets, start, end):
     selects = []
     for dataset in datasets:
-        release_species, study = _derived_columns(dataset)
+        release_species_or_assembly, study = _derived_columns(dataset)
         selects.append(f"""
             SELECT day, '{dataset.metric_source}' AS source, direction, {dataset.item_column} AS item,
                    {STATUS_CLASS_SQL} AS status_class, country_code,
-                   {release_species} AS release_species, {study} AS study,
+                   {release_species_or_assembly} AS release_species_or_assembly, {study} AS study,
                    count(*) AS n_events, count(DISTINCT client_id) AS n_distinct_clients,
                    CAST(sum(bytes) AS BIGINT) AS bytes, sum(duration_secs) AS total_duration_secs
             FROM {dataset.name}
@@ -96,10 +99,11 @@ def daily_usage_sql(datasets, start, end):
 def distinct_clients_sql(period_type, datasets, start, end):
     events = []
     for dataset in datasets:
-        release_species, study = _derived_columns(dataset)
+        release_species_or_assembly, study = _derived_columns(dataset)
         events.append(f"""
             SELECT day, '{dataset.metric_source}' AS source, {str(dataset.is_transfer).upper()} AS is_transfer,
-                   direction, client_id, country_code, {release_species} AS release_species, {study} AS study
+                   direction, client_id, country_code,
+                   {release_species_or_assembly} AS release_species_or_assembly, {study} AS study
             FROM {dataset.name}
             WHERE {_day_filter(start, end)}""")
     period_start = 'day' if period_type == 'day' else f"CAST(date_trunc('{period_type}', day) AS DATE)"

@@ -69,18 +69,17 @@ usage_metrics:
 | `summarise-usage` | Rebuilds the summaries of the last 15 days, plus the current month and year. `--from/--to` or `--rebuild-all` for other ranges, `--create-tables` the first time. |
 | `export-legacy-usage` | One-off export of the legacy tables, stopping at the first day collected from neometer. It checks the number of records per day. `--dry-run` first; `--method csv` if the DuckDB postgres extension cannot be installed. |
 
-Nightly, after 00:00 UTC: `collect-usage`, then `summarise-usage`. Alert on any failure: gaps of more than 15 days
-cannot be recovered.
 
 ## Summary tables (schema `eva_web_srvc_stats`)
 
 - `usage_daily`: one row per day, source, direction, item, status class and country.
   - The item is the normalised endpoint for the web services and the file path for file transfers.
-  - The RS release species and the study are derived from the file path.
+  - The RS release with its species or assembly (`release_species_or_assembly`, e.g. `release_5/homo_sapiens` or
+    `release_4/GCA_000001405.15`) and the study are derived from the file path.
   - Measures: `n_events`, `n_distinct_clients`, `bytes`, `total_duration_secs`.
 - `usage_distinct_clients`: distinct clients per `day`, `month` and `year` (`period_type`).
   - Counted per source, and for `all_transfers`.
-  - Dimensions: `all`; and, per month and year, `country`, `release_species` and `study`.
+  - Dimensions: `all`; and, per month and year, `country`, `release_species_or_assembly` and `study`.
   - Distinct clients cannot be added up across days or groups, so they are computed for each period.
 
 The `source` of a summary row is the service, so legacy and neometer records of the same service share it, e.g.
